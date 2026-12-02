@@ -169,6 +169,11 @@ impl UploadedFile {
     ///
     /// Fails when the file can't be read.
     pub async fn bytes(&self) -> std::io::Result<Vec<u8>> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            Err(std::io::ErrorKind::Unsupported.into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         tokio::fs::read(&self.0.path).await
     }
 
@@ -330,6 +335,12 @@ pub async fn read(
     Ok((input::parse_pairs(fields), files, read))
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn store(_: multer::Field<'_>, _: Option<Bytes>, _: String, _: usize) -> Result<UploadedFile> {
+    Err(crate::error::fail("disk-backed uploads aren't supported on Workers"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn store(
     mut field: multer::Field<'_>,
     first_chunk: Option<Bytes>,

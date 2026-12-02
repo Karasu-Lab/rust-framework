@@ -50,7 +50,29 @@ pub(super) enum Body {
     Read(Bytes),
     /// The response, its idle timeout, and the request's span, which each read of the body
     /// enters so the span ends when the body does.
-    Network(reqwest::Response, Duration, tracing::Span),
+    Network(NetworkResponse, Duration, tracing::Span),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) type NetworkResponse = reqwest::Response;
+
+#[cfg(target_arch = "wasm32")]
+pub(super) struct NetworkResponse(
+    worker::send::SendWrapper<std::pin::Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>>>>>,
+);
+
+#[cfg(target_arch = "wasm32")]
+impl From<reqwest::Response> for NetworkResponse {
+    fn from(response: reqwest::Response) -> Self {
+        Self(worker::send::SendWrapper::new(Box::pin(response.bytes_stream())))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl NetworkResponse {
+    pub async fn chunk(&mut self) -> reqwest::Result<Option<Bytes>> {
+        worker::send::SendFuture::new(self.0.next()).await.transpose()
+    }
 }
 
 impl StreamedResponse {
@@ -244,7 +266,7 @@ pub(super) async fn within<T>(
     let outcome = if limit.is_zero() {
         operation.await
     } else {
-        tokio::time::timeout(limit, operation)
+        laravel_core::runtime::timeout(limit, operation)
             .await
             .map_err(|_| Error::Connection(ConnectionError::timed_out(url)))?
     };

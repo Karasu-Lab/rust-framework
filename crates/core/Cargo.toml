@@ -54,7 +54,6 @@ opentelemetry = { workspace = true, optional = true }
 opentelemetry_sdk = { workspace = true, optional = true }
 pluralizer.workspace = true
 regex.workspace = true
-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -69,6 +68,13 @@ ulid.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 bcrypt.workspace = true
+web-time.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustls.workspace = true
 
 [dev-dependencies]
 # The examples in this crate's docs use the whole framework, as an application does. `scripts/rustdoc` compiles them

@@ -24,6 +24,8 @@ use crate::config::Config;
 /// }
 /// ```
 pub struct ViewConfig {
+    directory: Option<ViewSource>,
+    manifest: Option<&'static str>,
     engines: Vec<(String, Arc<dyn Engine>)>,
     namespaces: BTreeMap<String, ViewSource>,
     shared: Map<String, Value>,
@@ -33,6 +35,24 @@ pub struct ViewConfig {
 }
 
 impl ViewConfig {
+    /// Set the application's root view directory, including files embedded at build time.
+    pub fn directory(&mut self, source: impl Into<ViewSource>) -> &mut Self {
+        self.directory = Some(match source.into() {
+            ViewSource::Directory(directory) if directory.is_relative() => {
+                ViewSource::Directory(self.base_path.join(directory))
+            }
+            source => source,
+        });
+        self
+    }
+
+    /// Embed the Vite manifest with `include_str!("../public/build/manifest.json")`.
+    /// Workers reads asset tags and the Inertia version from these bytes.
+    pub fn vite_manifest(&mut self, manifest: &'static str) -> &mut Self {
+        self.manifest = Some(manifest);
+        self
+    }
+
     /// Renders views with this extension, such as `"twig"`, through `engine`, replacing any
     /// engine for it. A leading dot is ignored. For a view whose name has no extension, the
     /// finder tries the most recently registered engine's extension first.
@@ -130,6 +150,8 @@ pub trait ViewConfigInternals {
 impl ViewConfigInternals for ViewConfig {
     fn new(config: &Config) -> Self {
         Self {
+            directory: None,
+            manifest: None,
             engines: Vec::new(),
             namespaces: BTreeMap::new(),
             shared: Map::new(),
@@ -141,14 +163,18 @@ impl ViewConfigInternals for ViewConfig {
 
     fn build(self, config: &Config) -> Views {
         let extensions = self.engines.iter().map(|(extension, _)| extension.clone()).collect();
-        let finder = ViewFinder::new(
+        let mut finder = ViewFinder::new(
             config.app.resource_path("views"),
             self.namespaces,
             extensions,
             config.app.debug,
         );
+        if let Some(directory) = self.directory {
+            finder.root = Some(directory);
+        }
 
         Views {
+            manifest: self.manifest,
             engines: self.engines,
             finder: Arc::new(finder),
             shared: self.shared,
@@ -173,6 +199,7 @@ impl fmt::Debug for ViewConfig {
 
 /// An application's views, as configured.
 pub struct Views {
+    pub(super) manifest: Option<&'static str>,
     engines: Vec<(String, Arc<dyn Engine>)>,
     pub(super) finder: Arc<ViewFinder>,
     pub(super) shared: Map<String, Value>,

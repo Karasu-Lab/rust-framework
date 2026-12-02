@@ -1,5 +1,6 @@
 //! `laravel::view`, which the `laravel-rust` package documents.
 
+mod assets;
 pub(crate) mod attributes;
 mod config;
 mod engine;
@@ -214,7 +215,7 @@ impl View {
         let data = self.data.values()?;
         let (file, engine) = views.find(&self.name)?;
 
-        let started = std::time::Instant::now();
+        let started = laravel_core::runtime::Instant::now();
         let html = engine.render(&Template {
             name: &self.name,
             file: &file,
@@ -660,11 +661,12 @@ pub fn js(value: impl Serialize) -> Result<Html> {
     Ok(Html::raw(script))
 }
 
-pub(crate) fn assets(config: &Config) -> ::vite::Vite {
-    ::vite::Vite::with_public_dir(config.app.public_path("")).watch(config.app.debug)
+pub(crate) fn assets(config: &Config) -> assets::Assets {
+    let manifest = Context::current().and_then(|context| context.part::<Views>().manifest);
+    assets::Assets::new(config, manifest)
 }
 
-fn assets_for(context: &Context, nonce: Option<&str>) -> ::vite::Vite {
+fn assets_for(context: &Context, nonce: Option<&str>) -> assets::Assets {
     let vite = assets(context.config());
     match nonce {
         Some(nonce) => vite.csp_nonce(nonce),

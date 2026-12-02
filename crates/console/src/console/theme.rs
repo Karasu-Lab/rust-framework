@@ -82,7 +82,6 @@ impl Tone {
         };
         Style::new().fg_color(Some(color))
     }
-
 }
 
 /// A console message's kind, which picks its marker and tone.

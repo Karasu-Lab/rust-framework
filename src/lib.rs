@@ -111,12 +111,15 @@ pub mod notification;
 pub mod numeric;
 pub mod pagination;
 pub mod prelude;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod process;
 pub mod queue;
 pub mod rate_limit;
 #[cfg(feature = "redis")]
 pub mod redis;
 pub mod routing;
+pub mod runtime;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod schedule;
 #[cfg(feature = "search")]
 pub mod search;

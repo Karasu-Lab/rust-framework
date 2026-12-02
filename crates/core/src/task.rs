@@ -10,7 +10,10 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use jiff::ZonedDateTimeArithmetic;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::runtime::Handle;
+#[cfg(target_arch = "wasm32")]
+type Handle = std::sync::Arc<crate::runtime::workers::Invocation>;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 
@@ -132,7 +135,7 @@ pub fn timeout<F: IntoFuture>(
     future: F,
 ) -> impl Future<Output = Result<F::Output>> {
     let limit = crate::clock::exact_duration(limit);
-    let limited = tokio::time::timeout(limit, future);
+    let limited = crate::runtime::timeout(limit, future.into_future());
 
     async move { limited.await.map_err(|_| Error::new(504, TimedOut { limit })) }
 }
@@ -151,7 +154,7 @@ pub fn timeout<F: IntoFuture>(
 /// # }
 /// ```
 pub fn sleep(span: impl Into<ZonedDateTimeArithmetic>) -> impl Future<Output = ()> + Send + Sync + 'static {
-    tokio::time::sleep(crate::clock::exact_duration(span))
+    crate::runtime::sleep(crate::clock::exact_duration(span))
 }
 
 /// The error for an operation that didn't finish within the limit that [`timeout`] gave it.
@@ -300,8 +303,12 @@ pub fn admit(
     admission: fn(&Context) -> Option<Background>,
     work: &str,
 ) -> Result<(Handle, Background)> {
+    #[cfg(not(target_arch = "wasm32"))]
     let runtime = Handle::try_current()
         .map_err(|error| crate::error::fail(format!("{work} can't run without a Tokio runtime: {error}")))?;
+    #[cfg(target_arch = "wasm32")]
+    let runtime = crate::runtime::workers::current()
+        .ok_or_else(|| crate::error::fail(format!("{work} require an active Workers fetch context")))?;
     let admitted = admission(context).ok_or_else(|| {
         crate::abort_with(
             503,
@@ -324,22 +331,26 @@ pub fn run_background(
     let context = context.without_database_transaction();
     let cut_off = context.cutting_off();
     let span = tracing::info_span!("background", otel.status_code = tracing::field::Empty);
-    runtime.spawn(
-        context
-            .clone()
-            .scope(async move {
-                let _work = work;
-                let result = tokio::select! {
-                    biased;
-                    () = cut_off => return,
-                    result = panic::catch(future) => result,
-                };
+    let future = context
+        .clone()
+        .scope(async move {
+            let _work = work;
+            let result = tokio::select! {
+                biased;
+                () = cut_off => return,
+                result = panic::catch(future) => result,
+            };
 
-                if let Err(error) = result {
-                    crate::foundation::telemetry::fail(&tracing::Span::current(), &error);
-                    context.report(error);
-                }
-            })
-            .instrument(span),
-    );
+            if let Err(error) = result {
+                crate::foundation::telemetry::fail(&tracing::Span::current(), &error);
+                context.report(error);
+            }
+        })
+        .instrument(span);
+    #[cfg(not(target_arch = "wasm32"))]
+    runtime.spawn(future);
+    #[cfg(target_arch = "wasm32")]
+    runtime
+        .context
+        .wait_until(crate::runtime::workers::scope(std::sync::Arc::clone(runtime), future));
 }

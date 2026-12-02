@@ -53,8 +53,10 @@ impl ServiceProvider for WorkflowServiceProvider {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct ScheduleServiceProvider;
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ServiceProvider for ScheduleServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.part(crate::process::Fakes::default());

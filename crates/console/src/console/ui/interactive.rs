@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use cliclack::Theme as _;
 use comfy_table::{Cell, Table};
+use laravel_console_terminal::cliclack;
 
 use crate::console::Suggest;
 use crate::console::color::Colors;
@@ -29,6 +30,10 @@ pub(crate) fn force_no_tty(table: &mut Table) {
     table.force_no_tty();
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "shares the headless implementation's interface"
+)]
 pub(crate) fn suggest(values: Vec<String>, input: &str) -> Vec<String> {
     cliclack::Suggest::suggest(&values, input)
 }
@@ -142,7 +147,9 @@ pub(crate) fn multiselect<'a, T: Clone + Eq + Send + 'static>(
     items: impl Iterator<Item = (T, &'a str, &'a str)>,
     default: Option<&Vec<T>>,
 ) -> io::Result<Vec<T>> {
-    let mut prompt = cliclack::multiselect(question).max_rows(menu_height()).required(required);
+    let mut prompt = cliclack::multiselect(question)
+        .max_rows(menu_height())
+        .required(required);
     if searchable {
         prompt = prompt.filter_mode();
     }

@@ -1,0 +1,23 @@
+[package]
+name = "laravel-rust-console-terminal"
+description = "Native terminal dependencies for Laravel for Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme.workspace = true
+
+[dependencies]
+laravel_core.workspace = true
+cliclack.workspace = true
+comfy-table = { workspace = true, features = ["tty"] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "laravel"
+doc = false

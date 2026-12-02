@@ -614,6 +614,7 @@ impl TestRequest {
             .map_or("/", http::uri::PathAndQuery::as_str)
             .to_owned();
 
+        #[cfg(not(target_arch = "wasm32"))]
         request
             .extensions_mut()
             .insert(axum::extract::ConnectInfo(SocketAddr::new(self.ip, 0)));

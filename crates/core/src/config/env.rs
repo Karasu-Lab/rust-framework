@@ -51,6 +51,27 @@ impl fmt::Debug for Problems {
 }
 
 impl Env {
+    /// Read string, boolean, and numeric configuration bindings from this Workers invocation.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_workers(bindings: &worker::Env) -> Self {
+        use worker::wasm_bindgen::JsCast as _;
+        let mut vars = Vec::new();
+        let object: &worker::js_sys::Object = bindings.unchecked_ref();
+        for entry in worker::js_sys::Object::entries(object).iter() {
+            let entry = worker::js_sys::Array::from(&entry);
+            let Some(key) = entry.get(0).as_string() else { continue };
+            let value = entry.get(1);
+            let value = value
+                .as_string()
+                .or_else(|| value.as_bool().map(|value| value.to_string()))
+                .or_else(|| value.as_f64().map(|value| value.to_string()));
+            if let Some(value) = value {
+                vars.push((key, value));
+            }
+        }
+        Self::from_iter(vars)
+    }
+
     /// Returns the process's environment, plus the variables that the `.env` file in the working
     /// directory sets. A variable already set in the process takes precedence over `.env`.
     ///

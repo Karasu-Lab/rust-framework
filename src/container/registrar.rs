@@ -1,6 +1,7 @@
 //! Service registration: the bindings that providers and the application declare, and the
 //! discovery of a crate's services.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::schedule::ScheduleInternals as _;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -21,6 +22,7 @@ use crate::foundation::LogLayers;
 use crate::head::HeadConfig;
 use crate::http::MiddlewareConfig;
 use crate::routing::Routing;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::schedule::Schedule;
 use crate::session::Drivers;
 use crate::task::Ticks;
@@ -83,6 +85,7 @@ pub struct Registrar {
     pub(crate) head: HeadConfig,
     pub(crate) auth: crate::auth::AuthConfig,
     pub(crate) commands: Commands,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) schedule: Schedule,
     pub(crate) ticks: Ticks,
     #[cfg(feature = "database")]
@@ -117,6 +120,7 @@ impl Registrar {
             head: HeadConfig::default(),
             auth: crate::auth::AuthConfig::default(),
             commands: Commands::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             schedule: Schedule::default(),
             ticks: Ticks::default(),
             #[cfg(feature = "database")]
@@ -401,6 +405,7 @@ impl Registrar {
     ///     }
     /// }
     /// ```
+    #[cfg(not(target_arch = "wasm32"))]
     pub const fn schedule(&mut self) -> &mut Schedule {
         &mut self.schedule
     }
@@ -676,6 +681,7 @@ impl Registrar {
         self.discover_services(crate_name);
         self.events.discover(crate_name);
         self.commands.discover(crate_name);
+        #[cfg(not(target_arch = "wasm32"))]
         self.schedule.discover(crate_name, self.services.config());
 
         self

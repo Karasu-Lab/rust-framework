@@ -111,7 +111,6 @@ opentelemetry = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetr
 
 [dependencies]
 laravel_feature.workspace = true
-laravel_schedule.workspace = true
 laravel_workflow.workspace = true
 laravel_notifications.workspace = true
 laravel_events.workspace = true
@@ -163,7 +162,6 @@ opentelemetry-otlp = { workspace = true, optional = true }
 opentelemetry_sdk = { workspace = true, optional = true }
 percent-encoding.workspace = true
 regex.workspace = true
-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true
@@ -176,7 +174,6 @@ thiserror.workspace = true
 tokio.workspace = true
 tower.workspace = true
 tracing.workspace = true
-tracing-appender = { workspace = true, optional = true }
 tracing-log.workspace = true
 tracing-opentelemetry = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
@@ -188,16 +185,18 @@ uuid.workspace = true
 signal-hook.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustls.workspace = true
+laravel_schedule.workspace = true
+tracing-appender = { workspace = true, optional = true }
 inertia-laravel-rust = { workspace = true, features = ["ssr"], optional = true }
 axum = { workspace = true, features = ["tokio"] }
 tokio = { workspace = true, features = ["fs", "net", "process", "rt-multi-thread", "signal"] }
 
 [target.wasm32-unknown-unknown.dependencies]
+worker = { workspace = true }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom02 = { version = "0.2", package = "getrandom", features = ["js"] }
 getrandom03 = { version = "0.3", package = "getrandom", features = ["wasm_js"] }
-ring = { version = "0.17.14", features = ["wasm32_unknown_unknown_js"] }
-rustls-pki-types = { version = "1.16.0", features = ["web"] }
 
 [package.metadata.docs.rs]
 all-features = true
@@ -223,7 +222,7 @@ uuid.workspace = true
 libc.workspace = true
 
 [workspace]
-members = ["crates/*", "macros/*"]
+members = ["crates/*", "macros/*", "tests/runtime-app"]
 
 [workspace.package]
 version = "0.1.3"
@@ -237,6 +236,8 @@ documentation = "https://docs.rs/laravel-rust"
 readme = "README.md"
 
 [workspace.dependencies]
+worker = { version = "0.9", features = ["http"] }
+web-time = "1"
 laravel_feature = { package = "laravel-rust-feature", path = "crates/feature", version = "=0.1.3", default-features = false }
 laravel_schedule = { package = "laravel-rust-schedule", path = "crates/schedule", version = "=0.1.3", default-features = false }
 laravel_workflow = { package = "laravel-rust-workflow", path = "crates/workflow", version = "=0.1.3", default-features = false }
@@ -251,6 +252,7 @@ laravel_reverb = { package = "laravel-rust-reverb", path = "crates/reverb", vers
 laravel_redis = { package = "laravel-rust-redis", path = "crates/redis", version = "=0.1.3", default-features = false }
 laravel_database = { package = "laravel-rust-database", path = "crates/database", version = "=0.1.3", default-features = false }
 laravel_console = { package = "laravel-rust-console", path = "crates/console", version = "=0.1.3", default-features = false }
+laravel_console_terminal = { package = "laravel-rust-console-terminal", path = "crates/console-terminal", version = "=0.1.3", default-features = false }
 laravel_core = { package = "laravel-rust-core", path = "crates/core", version = "=0.1.3", default-features = false }
 laravel-rust-macro-support = { path = "macros/support", version = "=0.1.3" }
 laravel-rust-macros = { path = "macros/core", version = "=0.1.3" }

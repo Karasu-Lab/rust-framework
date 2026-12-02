@@ -108,10 +108,17 @@ impl Outgoing {
             }
             Self::Bytes(body) => builder.body(body.clone()),
             Self::File(path) => {
-                let (file, length) = open(path).await?;
-                builder
-                    .header(header::CONTENT_LENGTH, length)
-                    .body(reqwest::Body::from(file))
+                #[cfg(target_arch = "wasm32")]
+                {
+                    return Err(unavailable(path));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let (file, length) = open(path).await?;
+                    builder
+                        .header(header::CONTENT_LENGTH, length)
+                        .body(reqwest::Body::from(file))
+                }
             }
             Self::Multipart { fields, parts } => {
                 let mut form = Form::new();
@@ -122,11 +129,23 @@ impl Outgoing {
                     let attachment = &part.attachment;
                     let body = match &attachment.source {
                         Source::Data(bytes) => {
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                multipart::Part::bytes(bytes.to_vec())
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
                             multipart::Part::stream_with_length(reqwest::Body::from(bytes.clone()), bytes.len() as u64)
                         }
                         Source::Path(path) => {
-                            let (file, length) = open(path).await?;
-                            multipart::Part::stream_with_length(reqwest::Body::from(file), length)
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                return Err(unavailable(path));
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                let (file, length) = open(path).await?;
+                                multipart::Part::stream_with_length(reqwest::Body::from(file), length)
+                            }
                         }
                     };
                     let body = body
@@ -190,6 +209,7 @@ pub(super) fn encode(fields: &[(String, String)]) -> String {
     encoded.finish()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn open(path: &Path) -> Result<(tokio::fs::File, u64), Error> {
     let file = tokio::fs::File::open(path)
         .await
@@ -200,12 +220,26 @@ async fn open(path: &Path) -> Result<(tokio::fs::File, u64), Error> {
 }
 
 pub(super) async fn read(path: &Path) -> Result<Bytes, Error> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err(unavailable(path))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     tokio::fs::read(path)
         .await
         .map(Bytes::from)
         .map_err(|error| unreadable(path, error))
 }
 
+#[cfg(target_arch = "wasm32")]
+fn unavailable(path: &Path) -> Error {
+    Error::Invalid(InvalidRequest::new(format!(
+        "local files aren't supported on Workers: {}",
+        path.display()
+    )))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn unreadable(path: &Path, error: std::io::Error) -> Error {
     Error::Invalid(InvalidRequest::new(format!("the file `{}` can't be read", path.display())).with_source(error))
 }

@@ -220,8 +220,7 @@ impl Application {
             }
             Destination::Daily => {
                 let path = self.config().app.base_path.join(&config.path);
-                let files =
-                    sink::daily(&path, config.days).map_err(|source| LoggingError::Files { path, source })?;
+                let files = sink::daily(&path, config.days).map_err(|source| LoggingError::Files { path, source })?;
 
                 let (writer, guard) = sink::non_blocking(files);
                 (writer, guard, false)

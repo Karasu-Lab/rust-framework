@@ -55,12 +55,12 @@ impl<T: Clone + Send + Sync + 'static> Lazy<T> {
                 State::Built(value) => return Ok(value.clone()),
                 State::Building(building) => building.clone(),
                 State::Idle => {
-                    let task = tokio::spawn(publish(Arc::downgrade(&self.0), build()).in_current_span());
+                    let task = crate::runtime::spawn(publish(Arc::downgrade(&self.0), build()).in_current_span());
                     let lazy = Arc::downgrade(&self.0);
                     let building = async move {
                         task.await.unwrap_or_else(|cancelled| {
                             set(&lazy, State::Idle);
-                            Err(cancelled.into())
+                            Err(cancelled)
                         })
                     }
                     .boxed()

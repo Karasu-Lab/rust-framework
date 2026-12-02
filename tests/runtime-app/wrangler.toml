@@ -1,0 +1,8 @@
+name = "laravel-runtime-integration"
+main = "entry.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+APP_URL = "http://127.0.0.1"
+INERTIA_SSR = "true"
+INERTIA_SSR_URL = "http://127.0.0.1:18783"

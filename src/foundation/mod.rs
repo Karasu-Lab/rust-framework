@@ -12,9 +12,13 @@
 
 mod boot;
 mod commands;
+#[cfg(not(target_arch = "wasm32"))]
 mod connections;
+#[cfg(not(target_arch = "wasm32"))]
 mod console;
 mod inspiring;
+#[cfg(target_arch = "wasm32")]
+mod workers;
 pub(crate) use crate::console::signals::shutdown_signal;
 mod kernel;
 pub(crate) mod logging;
@@ -26,6 +30,7 @@ pub(crate) use laravel_core::foundation::{cloud, shutdown, telemetry};
 
 use crate::cache::CacheManagerInternals as _;
 use crate::console::ConsoleInternals as _;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::schedule::ScheduleInternals as _;
 use std::future::Future;
 use std::path::Path;
@@ -56,6 +61,7 @@ use crate::http::MiddlewareConfig;
 use crate::queue::QueueManagerInternals as _;
 use crate::routing::assets::Assets;
 use crate::routing::{RouteTable, Routing, table};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::schedule::Schedule;
 use crate::task::Ticks;
 use crate::view::{ViewConfig, ViewConfigInternals as _};
@@ -104,6 +110,7 @@ pub fn host() -> Option<Host> {
 /// request methods of [`MakesHttpRequests`](crate::testing::MakesHttpRequests).
 #[derive(Debug, Clone)]
 pub struct Application {
+    runtime: crate::runtime::Runtime,
     router: axum::Router,
     shared: Arc<App>,
     providers: Providers,
@@ -118,6 +125,7 @@ impl Application {
     /// The application reads its configuration from the environment and `.env` when it's created.
     pub fn configure() -> ApplicationBuilder {
         ApplicationBuilder {
+            runtime: crate::runtime::Runtime::default(),
             env: None,
             env_vars: Vec::new(),
             config_files: Vec::new(),
@@ -352,6 +360,7 @@ type Registration = Box<dyn FnOnce(&mut Registrar, &Config)>;
 /// Configures an [`Application`].
 #[must_use = "an application builder does nothing until `.create()` is called"]
 pub struct ApplicationBuilder {
+    runtime: crate::runtime::Runtime,
     env: Option<Env>,
     env_vars: Vec<(String, String)>,
     config_files: Vec<ConfigFile>,
@@ -365,6 +374,13 @@ pub struct ApplicationBuilder {
 }
 
 impl ApplicationBuilder {
+    /// Choose the platform that accepts requests and executes application work.
+    /// Native is the default; Workers requires a wasm32 build.
+    pub fn runtime(mut self, runtime: impl Into<crate::runtime::Runtime>) -> Self {
+        self.runtime = runtime.into();
+        self
+    }
+
     /// Read configuration from this environment alone, instead of the process's environment and
     /// `.env`.
     ///
@@ -718,6 +734,7 @@ impl ApplicationBuilder {
     ///     schedule.call(|| async {}).name("prune").daily();
     /// });
     /// ```
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn with_schedule(self, configure: impl FnOnce(&mut Schedule, &Config) + 'static) -> Self {
         self.registration(|app, config| configure(app.schedule(), config))
     }
@@ -931,6 +948,7 @@ impl ApplicationBuilder {
     /// When the application can't be built, `run` prints the [`StartupError`], and the process
     /// exits with status `1`.
     #[must_use = "return the exit code from `main`, or the process exits with status 0 when startup fails"]
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn run(self) -> ExitCode {
         match self.try_create() {
             Ok(application) => application.run(),
@@ -986,6 +1004,7 @@ impl ApplicationBuilder {
         crate::tls::install_crypto_provider();
 
         let Self {
+            runtime,
             env,
             env_vars,
             config_files,
@@ -994,14 +1013,33 @@ impl ApplicationBuilder {
             providers: application_providers,
             framework_providers: mut providers,
         } = self;
+        if (runtime == crate::runtime::Runtime::Workers) != cfg!(target_arch = "wasm32") {
+            return Err(StartupError::Runtime(
+                "the selected runtime doesn't match the build target".into(),
+            ));
+        }
         providers.extend(application_providers.clone());
 
+        #[cfg(not(target_arch = "wasm32"))]
         let mut env = env.unwrap_or_else(Env::from_process);
+        #[cfg(target_arch = "wasm32")]
+        let mut env = env.unwrap_or_default();
+        #[cfg(target_arch = "wasm32")]
+        env.set_fallbacks([
+            ("CACHE_STORE", "memory"),
+            ("SESSION_DRIVER", "cookie"),
+            ("QUEUE_CONNECTION", "sync"),
+            ("WORKFLOW_STORE", "memory"),
+            ("FEATURE_STORE", "memory"),
+            ("MAIL_MAILER", "log"),
+        ]);
         env.set(env_vars);
         let (config, dotenv) = read_config(env, config_files, &providers)?;
         let registered = register(registrations, &providers, &config)?;
 
-        assemble(registered, providers, application_providers, booted, config, dotenv)
+        let mut application = assemble(registered, providers, application_providers, booted, config, dotenv)?;
+        application.runtime = runtime;
+        Ok(application)
     }
 }
 
@@ -1097,8 +1135,11 @@ fn register(
     crate::hash::valid_rounds(config.hashing.rounds).map_err(StartupError::Hashing)?;
 
     registrar.commands.validate().map_err(StartupError::Commands)?;
-    let schedule = std::mem::take(&mut registrar.schedule);
-    registrar.instance(schedule);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let schedule = std::mem::take(&mut registrar.schedule);
+        registrar.instance(schedule);
+    }
     registrar.ticks.validate().map_err(StartupError::Ticks)?;
     let ticks = std::mem::take(&mut registrar.ticks);
     registrar.instance(ticks);
@@ -1254,6 +1295,7 @@ fn assemble(
     let workflows = crate::workflow::Manager::new(&shared.config.workflow, workflow, shared.services.container());
     shared.services.insert(Arc::new(workflows));
     crate::task::ticks::check_dependencies(&shared).map_err(StartupError::Ticks)?;
+    #[cfg(not(target_arch = "wasm32"))]
     shared
         .services
         .built::<Schedule>()
@@ -1269,6 +1311,7 @@ fn assemble(
     let router = kernel::wrap(router, kernel, boundary);
 
     Ok(Application {
+        runtime: crate::runtime::Runtime::default(),
         router,
         shared,
         providers: application_providers,
@@ -1298,6 +1341,9 @@ struct Registered {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum StartupError {
+    /// The selected runtime is unavailable on this build target.
+    #[error("invalid application runtime: {0}")]
+    Runtime(String),
     /// Console command definitions conflict or contain invalid argument declarations.
     #[error("the application's console commands are invalid: {0}")]
     Commands(String),

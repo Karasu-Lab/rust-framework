@@ -1,5 +1,11 @@
 //! The items behind `laravel::http`. The `laravel-rust` package re-exports them and documents the module.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use axum::extract::ConnectInfo;
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ConnectInfo<T>(pub T);
+
 mod download;
 pub(crate) mod file;
 pub(crate) mod flash;

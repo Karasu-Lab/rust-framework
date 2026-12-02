@@ -1,0 +1,7 @@
+{
+  "name": "laravel-runtime-integration",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node integration.mjs" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}
