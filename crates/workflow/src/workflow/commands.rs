@@ -10,6 +10,7 @@ use super::store::{EntryStatus, Kind};
 use super::{Manager, RunId, Status};
 use crate::Result;
 use crate::console::theme::{Tone, elapsed, type_label};
+use crate::console::ui;
 use crate::console::{Commands, Console, clap};
 use crate::context::{Context, Internals};
 
@@ -162,7 +163,7 @@ impl List {
                 vec![
                     Cell::new(run.id),
                     Cell::new(type_label(&run.workflow)),
-                    Cell::new(run.status).fg(tone(run.status).table(colors)),
+                    ui::cell(run.status, tone(run.status), colors),
                     Cell::new(time(run.created_at)),
                 ]
             }),
@@ -256,13 +257,13 @@ fn show(run: &RunRecord, entries: &[Entry], console: &mut Console) {
             vec![
                 Cell::new(entry.kind.as_str()),
                 Cell::new(&entry.name),
-                Cell::new(entry.status.as_str()).fg(entry_tone(entry.status).table(colors)),
+                ui::cell(entry.status.as_str(), entry_tone(entry.status), colors),
                 Cell::new(if entry.kind == Kind::Step {
                     entry.tries.to_string()
                 } else {
                     String::new()
                 }),
-                Cell::new(took).fg(Tone::Muted.table(colors)),
+                ui::cell(took, Tone::Muted, colors),
                 Cell::new(entry.error.as_deref().unwrap_or_default()),
             ]
         }),

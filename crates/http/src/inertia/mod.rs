@@ -12,6 +12,7 @@ use http::request::Parts;
 
 use ::inertia::PropError;
 use ::inertia::axum::{InertiaLayer, MissingInertiaLayer};
+#[cfg(not(target_arch = "wasm32"))]
 use ::inertia::ssr::HttpGateway;
 pub use ::inertia::testing::AssertablePage;
 pub use ::inertia::{
@@ -979,14 +980,57 @@ fn config<T: Middleware>(middleware: &Arc<T>, failure: &Arc<Mutex<Option<Error>>
     };
 
     if settings.inertia.ssr {
+        if settings.inertia.ssr_url != "http://127.0.0.1:13714" {
+            return config.ssr(ExternalGateway(settings.inertia.ssr_url.clone()));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            config.ssr(ExternalGateway(settings.inertia.ssr_url.clone()))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         config.ssr(
             HttpGateway::new()
+                .url(settings.inertia.ssr_url.clone())
                 .hot_file(settings.app.public_path("hot"))
                 .bundle(settings.app.base_path.join("bootstrap/ssr/app.js"))
                 .watch(settings.app.debug),
         )
     } else {
         config
+    }
+}
+
+struct ExternalGateway(String);
+
+impl ::inertia::ssr::Gateway for ExternalGateway {
+    async fn dispatch(&self, page: &PageObject, _: &::inertia::Request) -> Option<::inertia::ssr::Rendered> {
+        #[derive(serde::Deserialize)]
+        struct Rendered {
+            #[serde(default)]
+            head: Vec<String>,
+            #[serde(default)]
+            body: String,
+        }
+        let url = format!("{}/render", self.0.trim_end_matches('/'));
+        let result = async {
+            let response = crate::http::client::post(url)
+                .json(page)
+                .timeout(jiff::SignedDuration::from_secs(5))
+                .ensure_successful()
+                .await?;
+            response.json::<Option<Rendered>>()
+        }
+        .await;
+        match result {
+            Ok(rendered) => rendered.map(|rendered| ::inertia::ssr::Rendered {
+                head: rendered.head,
+                body: rendered.body,
+            }),
+            Err(error) => {
+                tracing::warn!(%error, "Inertia SSR failed; rendering on the client");
+                None
+            }
+        }
     }
 }
 

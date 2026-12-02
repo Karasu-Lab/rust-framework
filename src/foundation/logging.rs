@@ -6,8 +6,6 @@ use std::sync::PoisonError;
 use serde_json::{Map, Value};
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Metadata, Subscriber};
-use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
-use tracing_appender::rolling::{self, Rotation};
 use tracing_log::{AsLog, AsTrace, NormalizeEvent};
 use tracing_subscriber::field::{RecordFields, VisitOutput};
 use tracing_subscriber::filter::{FilterExt, filter_fn};
@@ -17,6 +15,9 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
 
+mod sink;
+
+use self::sink::{Guard as WorkerGuard, Writer as NonBlocking};
 use super::Application;
 use super::telemetry::{
     CACHE_TARGET, COMMAND_TARGET, DB_TARGET, MAIL_TARGET, QUEUE_TARGET, REDIS_TARGET, REQUEST_TARGET, SCHEDULE_TARGET,
@@ -131,7 +132,7 @@ pub enum LoggingError {
         /// The directory.
         path: PathBuf,
         /// Why the directory can't be written.
-        source: rolling::InitError,
+        source: sink::InitError,
     },
     /// The process already has a `tracing` subscriber, such as one a test installed.
     #[error("a logger is already installed")]
@@ -205,29 +206,23 @@ impl Application {
     fn writer(&self, channel: &LogChannel, config: &Logging) -> Result<(NonBlocking, WorkerGuard, bool), LoggingError> {
         Ok(match channel.destination {
             Destination::Stderr => {
-                let (writer, guard) = tracing_appender::non_blocking(std::io::stderr());
+                let (writer, guard) = sink::non_blocking(std::io::stderr());
                 (writer, guard, use_ansi(std::io::stderr().is_terminal()))
             }
             Destination::Stdout => {
-                let (writer, guard) = tracing_appender::non_blocking(std::io::stdout());
+                let (writer, guard) = sink::non_blocking(std::io::stdout());
                 (writer, guard, use_ansi(std::io::stdout().is_terminal()))
             }
             Destination::LaravelCloudSocket => {
                 let socket = crate::foundation::cloud::Socket::new(&self.config().cloud.socket);
-                let (writer, guard) = tracing_appender::non_blocking(socket);
+                let (writer, guard) = sink::non_blocking(socket);
                 (writer, guard, false)
             }
             Destination::Daily => {
                 let path = self.config().app.base_path.join(&config.path);
-                let files = rolling::Builder::new()
-                    .rotation(Rotation::DAILY)
-                    .filename_prefix("laravel")
-                    .filename_suffix("log")
-                    .max_log_files(config.days)
-                    .build(&path)
-                    .map_err(|source| LoggingError::Files { path, source })?;
+                let files = sink::daily(&path, config.days).map_err(|source| LoggingError::Files { path, source })?;
 
-                let (writer, guard) = tracing_appender::non_blocking(files);
+                let (writer, guard) = sink::non_blocking(files);
                 (writer, guard, false)
             }
         })
@@ -941,7 +936,7 @@ mod tests {
     #[test]
     fn channels_tag_events_in_spans_of_their_own_with_the_work_spans_whatever_their_level() {
         let lines = Lines::default();
-        let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+        let (writer, guard) = sink::non_blocking(lines.clone());
         let channel = LogChannel::stderr().level("warn").format(LogFormat::Json);
         let layer = channel_layer(&channel, &Logging::default(), writer, false, &Environment::Production);
 
@@ -1038,7 +1033,7 @@ mod tests {
     #[test]
     fn user_spans_named_like_work_spans_stay_in_spans_without_clobbering_the_request() {
         let lines = Lines::default();
-        let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+        let (writer, guard) = sink::non_blocking(lines.clone());
         let channel = LogChannel::stderr().format(LogFormat::Json);
         let layer = channel_layer(&channel, &Logging::default(), writer, false, &Environment::Production);
         let app = Application::configure()
@@ -1116,7 +1111,7 @@ mod tests {
     #[test]
     fn laravel_cloud_socket_always_writes_json_including_command_errors() {
         let lines = Lines::default();
-        let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+        let (writer, guard) = sink::non_blocking(lines.clone());
         let channel = LogChannel::laravel_cloud_socket().format(LogFormat::Text);
         let layer = channel_layer(&channel, &Logging::default(), writer, false, &Environment::Production);
 
@@ -1151,8 +1146,8 @@ mod tests {
     #[test]
     fn fields_recorded_later_are_written_once_by_every_text_channel() {
         let (first, second) = (Lines::default(), Lines::default());
-        let (first_writer, first_guard) = tracing_appender::non_blocking(first.clone());
-        let (second_writer, second_guard) = tracing_appender::non_blocking(second.clone());
+        let (first_writer, first_guard) = sink::non_blocking(first.clone());
+        let (second_writer, second_guard) = sink::non_blocking(second.clone());
         let config = Logging::default();
         let layers = vec![
             channel_layer(
@@ -1189,7 +1184,7 @@ mod tests {
     fn channels_leave_out_opentelemetry_fields_and_operation_spans() {
         let write = |format| {
             let lines = Lines::default();
-            let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+            let (writer, guard) = sink::non_blocking(lines.clone());
             let layer = channel_layer(
                 &LogChannel::stderr().format(format),
                 &Logging::default(),
@@ -1235,7 +1230,7 @@ mod tests {
 
     fn lines_in_context(format: LogFormat, ansi: bool) -> String {
         let lines = Lines::default();
-        let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+        let (writer, guard) = sink::non_blocking(lines.clone());
         let channel = LogChannel::stderr().format(format);
         let layer = channel_layer(&channel, &Logging::default(), writer, ansi, &Environment::Production);
         let app = Application::configure()
@@ -1306,7 +1301,7 @@ mod tests {
             .with_simple_exporter(exporter.clone())
             .build();
         let lines = Lines::default();
-        let (writer, guard) = tracing_appender::non_blocking(lines.clone());
+        let (writer, guard) = sink::non_blocking(lines.clone());
         let mut config = crate::config::Config::default();
         config.logging.level = "trace".parse().unwrap();
         let json_layer = channel_layer(

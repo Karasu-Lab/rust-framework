@@ -91,6 +91,15 @@ impl Client {
     /// provider, and that the transport never retries, so a queued delivery's tries are the only ones.
     #[doc(hidden)]
     pub fn for_provider() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut client = Self::new();
+            client.user_agent = Err(InvalidRequest::new(
+                "provider transports that block redirects aren't supported on Workers",
+            ));
+            client
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Self::new().configure_transport(|transport| {
             transport
                 .redirect(reqwest::redirect::Policy::none())
@@ -322,6 +331,7 @@ impl Client {
         }
 
         let mut builder = reqwest::Client::builder();
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.connect_timeout.is_zero() {
             builder = builder.connect_timeout(self.connect_timeout);
         }

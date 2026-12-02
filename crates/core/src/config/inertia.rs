@@ -11,4 +11,7 @@ pub struct Inertia {
     /// them. Otherwise, `bootstrap/ssr/app.js` renders them.
     #[env("INERTIA_SSR", default = false)]
     pub ssr: bool,
+    /// External Inertia SSR server. Workers calls its `/render` endpoint through fetch.
+    #[env("INERTIA_SSR_URL", default = "http://127.0.0.1:13714")]
+    pub ssr_url: String,
 }

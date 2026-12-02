@@ -9,6 +9,7 @@ use super::Verbosity;
 use super::color::Colors;
 use super::prompt::Script;
 use super::theme::{Status, Tone};
+use super::ui;
 
 /// A command's output and interactive input.
 ///
@@ -165,7 +166,7 @@ pub trait ConsoleInternals: Sized {
 
 impl ConsoleInternals for Console {
     fn terminal() -> Self {
-        super::theme::install();
+        super::ui::install();
         Self::new(Output::Terminal)
     }
 
@@ -238,12 +239,12 @@ impl ConsoleInternals for Console {
     }
 
     fn listing(&mut self, headers: Vec<&str>, rows: impl IntoIterator<Item = Vec<Cell>>) {
-        let muted = Tone::Muted.table(self.stdout_colors());
+        let colors = self.stdout_colors();
         let mut table = Table::new();
+        ui::force_no_tty(&mut table);
         table
             .load_preset(NOTHING)
-            .force_no_tty()
-            .set_header(headers.into_iter().map(|header| Cell::new(header).fg(muted)));
+            .set_header(headers.into_iter().map(|header| ui::cell(header, Tone::Muted, colors)));
 
         if self.stdout_is_terminal() {
             table
@@ -251,7 +252,7 @@ impl ConsoleInternals for Console {
                 .set_width(console::Term::stdout().size().1);
         }
         if self.stdout_colors() != Colors::Plain {
-            table.enforce_styling();
+            ui::enforce_styling(&mut table);
         }
 
         for row in rows {

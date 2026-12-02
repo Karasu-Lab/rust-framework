@@ -48,6 +48,7 @@ const LAYERS: &[(&str, &[&[&str]])] = &[
                 "errors",
                 "hash",
                 "lottery",
+                "runtime",
                 "time",
             ],
             &["task"],
@@ -59,6 +60,7 @@ const LAYERS: &[(&str, &[&[&str]])] = &[
     ("cache", &[&["cache"], &["rate_limit"]]),
     ("client", &[&["http"]]),
     ("console", &[&["console"]]),
+    ("console-terminal", &[]),
     ("database", &[&["db"], &["pagination"], &["model"], &["crypt"]]),
     (
         "http",

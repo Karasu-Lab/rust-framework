@@ -159,35 +159,44 @@ impl Disk {
                     if *promotion == Promotion::Disabled {
                         return Ok(read);
                     }
-                    let file = crate::task::spawn_blocking(tempfile::tempfile).await??;
-                    let mut spool = tokio::fs::File::from_std(file);
-                    while let Some(chunk) = read.stream.next().await {
-                        spool.write_all(&chunk?).await?;
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        return Err(crate::error::fail(
+                            "disk-spooled storage promotion isn't supported on Workers",
+                        ));
                     }
-                    spool.flush().await?;
-                    spool.rewind().await?;
-                    match primary.read(path).await {
-                        Err(error) if error.is::<super::NotFound>() => {}
-                        result => return result,
-                    }
-                    let file = spool.into_std().await;
-                    let (file, upload) = crate::task::spawn_blocking(move || -> std::io::Result<_> {
-                        let upload = file.try_clone()?;
-                        Ok((file, upload))
-                    })
-                    .await??;
-                    if let Err(error) = primary.write_boxed(path, super::local::stream_file(upload)).await {
-                        if *promotion == Promotion::Required {
-                            return Err(error);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let file = crate::task::spawn_blocking(tempfile::tempfile).await??;
+                        let mut spool = tokio::fs::File::from_std(file);
+                        while let Some(chunk) = read.stream.next().await {
+                            spool.write_all(&chunk?).await?;
                         }
-                        crate::report(error);
+                        spool.flush().await?;
+                        spool.rewind().await?;
+                        match primary.read(path).await {
+                            Err(error) if error.is::<super::NotFound>() => {}
+                            result => return result,
+                        }
+                        let file = spool.into_std().await;
+                        let (file, upload) = crate::task::spawn_blocking(move || -> std::io::Result<_> {
+                            let upload = file.try_clone()?;
+                            Ok((file, upload))
+                        })
+                        .await??;
+                        if let Err(error) = primary.write_boxed(path, super::local::stream_file(upload)).await {
+                            if *promotion == Promotion::Required {
+                                return Err(error);
+                            }
+                            crate::report(error);
+                        }
+                        let mut spool = tokio::fs::File::from_std(file);
+                        spool.rewind().await?;
+                        Ok(ReadFile {
+                            metadata: read.metadata,
+                            stream: super::local::stream_file(spool.into_std().await),
+                        })
                     }
-                    let mut spool = tokio::fs::File::from_std(file);
-                    spool.rewind().await?;
-                    Ok(ReadFile {
-                        metadata: read.metadata,
-                        stream: super::local::stream_file(spool.into_std().await),
-                    })
                 }
             }
         })
@@ -297,10 +306,17 @@ impl Disk {
             } else {
                 format!("{directory}/{name}")
             };
-            let source = tokio::fs::File::open(file.path()).await?;
-            self.write_boxed(&path, super::local::stream_file(source.into_std().await))
-                .await?;
-            Ok(path)
+            #[cfg(target_arch = "wasm32")]
+            {
+                return Err(crate::error::fail("disk-backed uploads aren't supported on Workers"));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let source = tokio::fs::File::open(file.path()).await?;
+                self.write_boxed(&path, super::local::stream_file(source.into_std().await))
+                    .await?;
+                Ok(path)
+            }
         })
     }
 
@@ -938,6 +954,10 @@ impl Store {
         }
     }
 
+    #[cfg_attr(
+        not(feature = "s3"),
+        allow(clippy::unnecessary_wraps, reason = "S3 validates its configured public URL")
+    )]
     pub(crate) fn public_url(&self) -> Result<Option<String>> {
         match self {
             Self::Local(local) => Ok(if local.public { local.mount.clone() } else { None }),

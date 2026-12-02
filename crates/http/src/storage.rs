@@ -3,7 +3,15 @@
 mod bucket;
 mod disk;
 mod error;
+#[cfg(not(target_arch = "wasm32"))]
 mod laravel_cloud;
+#[cfg(target_arch = "wasm32")]
+#[path = "storage/laravel_cloud_wasm.rs"]
+mod laravel_cloud;
+#[cfg(not(target_arch = "wasm32"))]
+mod local;
+#[cfg(target_arch = "wasm32")]
+#[path = "storage/local_wasm.rs"]
 mod local;
 #[cfg(feature = "s3")]
 mod s3;

@@ -183,6 +183,7 @@ pub(super) fn framework() -> Providers {
     providers.add(super::providers::EventsServiceProvider);
     providers.add(super::providers::NotificationsServiceProvider);
     providers.add(super::providers::WorkflowServiceProvider);
+    #[cfg(not(target_arch = "wasm32"))]
     providers.add(super::providers::ScheduleServiceProvider);
     providers
 }

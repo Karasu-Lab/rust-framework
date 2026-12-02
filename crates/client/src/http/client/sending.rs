@@ -1,5 +1,6 @@
+use laravel_core::runtime::Instant;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::BytesMut;
 use http::StatusCode;
@@ -52,7 +53,7 @@ impl Prepared {
                 // wait still counts toward the total timeout, as a real one would...
                 deadline = deadline.and_then(|deadline| deadline.checked_sub(wait));
             } else {
-                tokio::time::sleep(wait).await;
+                laravel_core::runtime::sleep(wait).await;
             }
             attempt += 1;
         }
@@ -215,6 +216,18 @@ impl Prepared {
 
     /// Send the request over the network, waiting up to `limit` for the response, or for a streamed one to begin.
     async fn dispatch(&self, client: &Client, head: &Request, limit: Duration) -> Result<StreamedResponse, Error> {
+        let future = self.dispatch_network(client, head, limit);
+        #[cfg(target_arch = "wasm32")]
+        let future = worker::send::SendFuture::new(future);
+        future.await
+    }
+
+    async fn dispatch_network(
+        &self,
+        client: &Client,
+        head: &Request,
+        limit: Duration,
+    ) -> Result<StreamedResponse, Error> {
         let (url, timeout) = (&head.url, self.timeout);
         let transport = client
             .transport(self)
@@ -230,6 +243,8 @@ impl Prepared {
             let response = builder.send().await?;
             let (status, headers, url) = (response.status(), response.headers().clone(), response.url().clone());
             let body = if self.streaming {
+                #[cfg(target_arch = "wasm32")]
+                let response = response.into();
                 Body::Network(response, timeout, tracing::Span::none())
             } else {
                 Body::Read(response.bytes().await?)

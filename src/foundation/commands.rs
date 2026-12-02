@@ -19,11 +19,13 @@ impl ServiceProvider for ConsoleServiceProvider {
         app.instance(super::Inspiring::default());
 
         let commands = app.commands();
+        #[cfg(not(target_arch = "wasm32"))]
         commands.add::<Serve>();
         commands.add::<RouteList>();
         commands.add::<KeyGenerate>();
         commands.add::<List>();
         commands.add::<Help>();
+        #[cfg(not(target_arch = "wasm32"))]
         crate::schedule::commands::register(commands);
         crate::queue::commands::register(commands);
         crate::workflow::commands::register(commands);
@@ -37,6 +39,7 @@ impl ServiceProvider for ConsoleServiceProvider {
 }
 
 /// Serve the application.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(clap::Parser)]
 #[command(name = "serve")]
 struct Serve {
@@ -48,6 +51,7 @@ struct Serve {
     port: Option<u16>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[crate::console::command(long_running)]
 impl Serve {
     async fn handle(self, app: &Application, console: &mut Console) -> crate::Result<u8> {
@@ -269,7 +273,7 @@ fn route_rows(routes: &[&RouteInfo], with_middleware: bool, console: &Console) -
     let domains = routes.iter().any(|route| route.domain.is_some());
     let full_paths = console.verbosity() >= Verbosity::VeryVerbose;
     let handlers: Vec<_> = routes.iter().map(|route| route.handler.as_str()).collect();
-    let accent = Tone::Accent.table(console.stdout_colors());
+    let colors = console.stdout_colors();
     let mut headers = vec!["Method"];
     if domains {
         headers.push("Domain");
@@ -300,7 +304,7 @@ fn route_rows(routes: &[&RouteInfo], with_middleware: bool, console: &Console) -
                     });
                 }
             }
-            let mut row = vec![Cell::new(route.methods.join("|")).fg(accent)];
+            let mut row = vec![crate::console::ui::cell(route.methods.join("|"), Tone::Accent, colors)];
             if domains {
                 row.push(Cell::new(route.domain.as_deref().unwrap_or_default()));
             }

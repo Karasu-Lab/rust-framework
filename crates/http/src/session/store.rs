@@ -224,6 +224,7 @@ impl FileStore {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SessionStore for FileStore {
     async fn read(&self, id: &str, lifetime: Duration) -> Result<Option<String>> {
         let path = self.directory.join(id);
@@ -307,6 +308,26 @@ impl SessionStore for FileStore {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl SessionStore for FileStore {
+    async fn read(&self, _: &str, _: Duration) -> Result<Option<String>> {
+        Err(crate::error::fail(
+            "file sessions aren't supported on Workers; select the cookie driver",
+        ))
+    }
+    async fn write(&self, _: &str, _: String, _: Duration, _: &Identity, _: Write) -> Result<()> {
+        Err(crate::error::fail(
+            "file sessions aren't supported on Workers; select the cookie driver",
+        ))
+    }
+    async fn destroy(&self, _: &str) -> Result<()> {
+        Err(crate::error::fail("file sessions aren't supported on Workers"))
+    }
+    async fn collect_garbage(&self, _: Duration) -> Result<()> {
+        Err(crate::error::fail("file sessions aren't supported on Workers"))
     }
 }
 

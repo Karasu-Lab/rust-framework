@@ -17,6 +17,7 @@ use crate::embed::{Embedded, EmbeddedInternals as _};
 /// namespace, such as a package's views, have names like `billing::invoice`. An application
 /// overrides them with its own files in `resources/views/vendor/billing`.
 pub struct ViewFinder {
+    pub(super) root: Option<ViewSource>,
     directory: PathBuf,
     namespaces: BTreeMap<String, ViewSource>,
     extensions: Vec<String>,
@@ -108,6 +109,7 @@ impl fmt::Debug for ViewFile {
 enum Location<'a> {
     Directory(Cow<'a, Path>),
     Embedded(&'a Embedded),
+    EmbeddedUnder(&'a Embedded, String),
 }
 
 /// Why a view's file can't be found.
@@ -165,6 +167,7 @@ impl ViewFinder {
         debug: bool,
     ) -> Self {
         Self {
+            root: None,
             directory,
             namespaces,
             extensions,
@@ -241,10 +244,14 @@ impl ViewFinder {
                 let (path, embedded) = match location {
                     Location::Directory(directory) => (directory.join(relative), None),
                     Location::Embedded(files) => (files.path(relative), files.get(relative)),
+                    Location::EmbeddedUnder(files, prefix) => {
+                        let relative = format!("{prefix}/{relative}");
+                        (files.path(&relative), files.get(&relative))
+                    }
                 };
                 let found = match location {
                     Location::Directory(_) => path.is_file(),
-                    Location::Embedded(_) => embedded.is_some(),
+                    Location::Embedded(_) | Location::EmbeddedUnder(..) => embedded.is_some(),
                 };
 
                 if found {
@@ -266,7 +273,13 @@ impl ViewFinder {
 
     fn locations<'a>(&'a self, name: &'a str) -> Result<(Vec<Location<'a>>, &'a str), ViewError> {
         let Some((namespace, view)) = name.split_once("::") else {
-            return Ok((vec![Location::Directory(Cow::Borrowed(&self.directory))], name));
+            let location = match &self.root {
+                Some(ViewSource::Embedded(files)) if !files.on_disk(self.debug) => Location::Embedded(files),
+                Some(ViewSource::Embedded(files)) => Location::Directory(Cow::Owned(files.path(""))),
+                Some(ViewSource::Directory(directory)) => Location::Directory(Cow::Borrowed(directory)),
+                None => Location::Directory(Cow::Borrowed(&self.directory)),
+            };
+            return Ok((vec![location], name));
         };
         let Some(source) = self.namespaces.get(namespace) else {
             return Err(ViewError::UnknownNamespace {
@@ -275,7 +288,18 @@ impl ViewFinder {
             });
         };
 
-        let overrides = Location::Directory(Cow::Owned(self.directory.join("vendor").join(namespace)));
+        let overrides = match &self.root {
+            Some(ViewSource::Embedded(files)) if !files.on_disk(self.debug) => {
+                Location::EmbeddedUnder(files, format!("vendor/{namespace}"))
+            }
+            Some(ViewSource::Embedded(files)) => {
+                Location::Directory(Cow::Owned(files.path(&format!("vendor/{namespace}"))))
+            }
+            Some(ViewSource::Directory(directory)) => {
+                Location::Directory(Cow::Owned(directory.join("vendor").join(namespace)))
+            }
+            None => Location::Directory(Cow::Owned(self.directory.join("vendor").join(namespace))),
+        };
         let source = match source {
             ViewSource::Directory(directory) => Location::Directory(Cow::Borrowed(directory)),
             // In debug mode, a package's views are read from its source directory when it exists...

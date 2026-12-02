@@ -3,7 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr;
 
-use axum::extract::ConnectInfo;
+use crate::http::ConnectInfo;
 use http::HeaderName;
 use ipnet::IpNet;
 

@@ -374,6 +374,12 @@ impl fmt::Debug for Attachment {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn read_path(_: &std::path::Path, _: u64) -> Result<Bytes> {
+    Err(crate::error::fail("local mail attachments aren't supported on Workers"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn read_path(path: &std::path::Path, limit: u64) -> Result<Bytes> {
     let path = crate::config().app.base_path.join(path);
     let size = tokio::fs::metadata(&path)

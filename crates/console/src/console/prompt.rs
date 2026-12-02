@@ -7,6 +7,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 
 use super::Console;
+use super::ui;
 use crate::context::Internals;
 
 mod menu;
@@ -86,7 +87,7 @@ impl<S: AsRef<str> + Send + Sync + 'static> Suggest for Vec<S> {
     fn suggest(&self, input: &str) -> Vec<String> {
         let values: Vec<String> = self.iter().map(|value| value.as_ref().to_owned()).collect();
 
-        cliclack::Suggest::suggest(&values, input)
+        ui::suggest(values, input)
     }
 }
 
@@ -94,7 +95,7 @@ impl<S: AsRef<str> + Send + Sync + 'static, const N: usize> Suggest for [S; N] {
     fn suggest(&self, input: &str) -> Vec<String> {
         let values: Vec<String> = self.iter().map(|value| value.as_ref().to_owned()).collect();
 
-        cliclack::Suggest::suggest(&values, input)
+        ui::suggest(values, input)
     }
 }
 
@@ -564,7 +565,7 @@ fn interact<T, I: Input<T>>(
         match warning {
             None => return Ok(answer),
             Some(warning) => {
-                cliclack::log::warning(warning)?;
+                ui::warn(warning)?;
                 default = Some(answer);
             }
         }
@@ -656,28 +657,14 @@ impl Input<String> for Text {
         default: Option<&String>,
         validation: &Validation<String>,
     ) -> io::Result<String> {
-        let mut prompt = cliclack::input(question)
-            .required(false)
-            .validate(text_validator(default, validation));
-
-        if self.multiline {
-            prompt = prompt.multiline();
-        }
-
-        if let Some(default) = default {
-            prompt = prompt.default_input(default);
-        }
-
-        if let Some(placeholder) = &self.placeholder {
-            prompt = prompt.placeholder(placeholder);
-        }
-
-        if let Some(suggestions) = &self.suggestions {
-            let suggestions = Arc::clone(suggestions);
-            prompt = prompt.autocomplete(move |input: &str| suggestions.suggest(input));
-        }
-
-        prompt.interact::<String>()
+        ui::text(
+            question,
+            default,
+            self.multiline,
+            self.placeholder.as_deref(),
+            self.suggestions.clone(),
+            text_validator(default, validation),
+        )
     }
 }
 
@@ -713,12 +700,7 @@ impl Input<String> for Password {
         default: Option<&String>,
         validation: &Validation<String>,
     ) -> io::Result<String> {
-        cliclack::password(question)
-            .mask('▪')
-            .allow_empty()
-            .validate(text_validator(default, validation))
-            .interact()
-            .map(|value| self.or_default(value, default))
+        ui::password(question, text_validator(default, validation)).map(|value| self.or_default(value, default))
     }
 }
 
@@ -741,13 +723,7 @@ impl Input<bool> for Confirmation {
     }
 
     fn interact(&self, question: &str, default: Option<&bool>, _validation: &Validation<bool>) -> io::Result<bool> {
-        let mut prompt = cliclack::confirm(question);
-
-        if let Some(default) = default {
-            prompt = prompt.initial_value(*default);
-        }
-
-        prompt.interact()
+        ui::confirm(question, default.copied())
     }
 }
 

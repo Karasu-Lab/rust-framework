@@ -51,6 +51,8 @@ pub struct Context {
 }
 
 struct State {
+    #[cfg(target_arch = "wasm32")]
+    invocation: Option<Arc<crate::runtime::workers::Invocation>>,
     app: Arc<App>,
     memos: Memos,
     #[cfg(feature = "database")]
@@ -252,13 +254,25 @@ impl Context {
     /// # }
     /// ```
     pub fn scope<F: Future>(self, future: F) -> impl Future<Output = F::Output> {
+        #[cfg(target_arch = "wasm32")]
+        let invocation = self.state.invocation.clone();
         #[cfg(feature = "database")]
         return crate::db::defaults::scope(
             self.database_defaults.clone(),
             crate::db::callbacks::restore(self.transaction.clone(), CURRENT.scope(self, future)),
         );
         #[cfg(not(feature = "database"))]
-        CURRENT.scope(self, future)
+        {
+            let future = CURRENT.scope(self, future);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                future
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                crate::runtime::workers::scope_optional(invocation, future)
+            }
+        }
     }
 
     /// Returns whether this context belongs to an HTTP request, rather than to a command, a job, or
@@ -395,6 +409,8 @@ impl Internals for Context {
     fn new(app: Arc<App>, request: Option<RequestState>) -> Self {
         Self {
             state: Arc::new(State {
+                #[cfg(target_arch = "wasm32")]
+                invocation: crate::runtime::workers::current(),
                 app,
                 memos: Memos::default(),
                 #[cfg(feature = "database")]
@@ -438,12 +454,23 @@ impl Internals for Context {
     }
 
     fn sync_scope<R>(self, function: impl FnOnce() -> R) -> R {
+        #[cfg(target_arch = "wasm32")]
+        let invocation = self.state.invocation.clone();
         #[cfg(feature = "database")]
         return crate::db::defaults::sync_scope(self.database_defaults.clone(), || {
             crate::db::callbacks::sync_restore(self.transaction.clone(), || CURRENT.sync_scope(self, function))
         });
         #[cfg(not(feature = "database"))]
-        CURRENT.sync_scope(self, function)
+        {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                CURRENT.sync_scope(self, function)
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                crate::runtime::workers::sync_scope_optional(invocation, || CURRENT.sync_scope(self, function))
+            }
+        }
     }
 
     #[cfg(feature = "database")]

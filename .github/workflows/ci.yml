@@ -17,6 +17,27 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  runtime-platforms:
+    name: Native and Workers runtimes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p runtime-app --lib
+      - run: cargo check -p laravel-rust --target wasm32-unknown-unknown --no-default-features
+      - run: cargo install worker-build --version 0.9.0 --locked --root target/worker-tools --target-dir target/worker-tools-build
+      - run: npm ci --prefix tests/runtime-app
+      - run: ../../target/worker-tools/bin/worker-build --dev --no-opt
+        working-directory: tests/runtime-app
+      - run: npm test
+        working-directory: tests/runtime-app
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

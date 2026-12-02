@@ -6,6 +6,7 @@ use crate::http::{IntoResponse, Response};
 use axum::body::Body;
 use http::{HeaderValue, Method, header};
 use tower::ServiceExt;
+#[cfg(not(target_arch = "wasm32"))]
 use tower_http::services::ServeFile;
 
 use super::response_headers::PendingHeaders;
@@ -87,6 +88,12 @@ impl File {
         self
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn serve(&self, _request: http::Request<Body>) -> Option<Response> {
+        Some(crate::abort_with(501, "local file responses aren't supported on Workers").into_response())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn serve(&self, mut request: http::Request<Body>) -> Option<Response> {
         let is_head = request.method() == Method::HEAD;
         if request.method() != Method::GET && request.method() != Method::HEAD {
@@ -140,17 +147,20 @@ impl File {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct DeleteAfterSend {
     state: DeleteState,
     path: PathBuf,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 enum DeleteState {
     Streaming(Body),
     Deleting(std::pin::Pin<Box<dyn Future<Output = ()> + Send>>),
     Done,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl DeleteAfterSend {
     fn new(body: Body, path: PathBuf) -> Self {
         Self {
@@ -160,6 +170,7 @@ impl DeleteAfterSend {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl http_body::Body for DeleteAfterSend {
     type Data = bytes::Bytes;
     type Error = axum::Error;
@@ -204,6 +215,7 @@ impl http_body::Body for DeleteAfterSend {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for DeleteAfterSend {
     fn drop(&mut self) {
         let path = std::mem::take(&mut self.path);
