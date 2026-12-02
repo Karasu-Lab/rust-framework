@@ -7,6 +7,7 @@ use futures_util::future::BoxFuture;
 
 use super::{Answer, ExpectedKind, Input, PromptError, PromptState, Validation};
 use crate::console::Console;
+use crate::console::ui;
 
 /// A menu option for [`Console::choice`](super::Console::choice) and
 /// [`Console::multiselect`](super::Console::multiselect).
@@ -426,17 +427,15 @@ impl<T: Clone + Eq + Send + 'static> Input<T> for Single<T> {
     }
 
     fn interact(&self, question: &str, default: Option<&T>, _validation: &Validation<T>) -> io::Result<T> {
-        let mut prompt = cliclack::select(question).max_rows(menu_height());
-        if self.menu.searchable {
-            prompt = prompt.filter_mode();
-        }
-        for choice in &self.menu.choices {
-            prompt = prompt.item(choice.value.clone(), &choice.label, &choice.hint);
-        }
-        if let Some(default) = default {
-            prompt = prompt.initial_value(default.clone());
-        }
-        prompt.interact()
+        ui::select(
+            question,
+            self.menu.searchable,
+            self.menu
+                .choices
+                .iter()
+                .map(|choice| (choice.value.clone(), &*choice.label, &*choice.hint)),
+            default,
+        )
     }
 }
 
@@ -495,22 +494,15 @@ impl<T: Clone + Eq + Send + 'static> Input<Vec<T>> for Multiple<T> {
         default: Option<&Vec<T>>,
         validation: &Validation<Vec<T>>,
     ) -> io::Result<Vec<T>> {
-        let mut prompt = cliclack::multiselect(question)
-            .max_rows(menu_height())
-            .required(validation.required);
-        if self.0.searchable {
-            prompt = prompt.filter_mode();
-        }
-        for choice in &self.0.choices {
-            prompt = prompt.item(choice.value.clone(), &choice.label, &choice.hint);
-        }
-        if let Some(default) = default {
-            prompt = prompt.initial_values(default.clone());
-        }
-        prompt.interact()
+        ui::multiselect(
+            question,
+            self.0.searchable,
+            validation.required,
+            self.0
+                .choices
+                .iter()
+                .map(|choice| (choice.value.clone(), &*choice.label, &*choice.hint)),
+            default,
+        )
     }
-}
-
-fn menu_height() -> usize {
-    usize::from(console::Term::stderr().size().0.saturating_sub(4).max(1))
 }

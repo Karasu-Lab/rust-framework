@@ -17,11 +17,13 @@ name = "laravel"
 doc = false
 
 [features]
+## Terminal prompts, animated progress, and colored tables.
+interactive = ["dep:cliclack", "comfy-table/tty"]
 
 [dependencies]
 laravel_core.workspace = true
 clap.workspace = true
-cliclack.workspace = true
+cliclack = { workspace = true, optional = true }
 comfy-table.workspace = true
 console.workspace = true
 futures-util.workspace = true

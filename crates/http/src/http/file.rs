@@ -6,6 +6,7 @@ use crate::http::{IntoResponse, Response};
 use axum::body::Body;
 use http::{HeaderValue, Method, header};
 use tower::ServiceExt;
+#[cfg(not(target_arch = "wasm32"))]
 use tower_http::services::ServeFile;
 
 use super::response_headers::PendingHeaders;
@@ -87,6 +88,12 @@ impl File {
         self
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn serve(&self, _request: http::Request<Body>) -> Option<Response> {
+        None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn serve(&self, mut request: http::Request<Body>) -> Option<Response> {
         let is_head = request.method() == Method::HEAD;
         if request.method() != Method::GET && request.method() != Method::HEAD {

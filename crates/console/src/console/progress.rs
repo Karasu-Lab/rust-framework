@@ -3,6 +3,7 @@ use std::sync::{Mutex, PoisonError};
 
 use super::Console;
 use super::theme::Status;
+use super::ui;
 
 mod update;
 pub use update::ProgressUpdate;
@@ -202,7 +203,7 @@ impl<'a> Progress<'a> {
     fn new(console: &'a mut Console, length: Option<u64>, message: String) -> io::Result<Self> {
         let display = if console.animates_progress() {
             console.space_after_prompt()?;
-            let display = length.map_or_else(cliclack::spinner, cliclack::progress_bar);
+            let display = length.map_or_else(ui::spinner, ui::progress_bar);
             display.start(&message);
             Some(display)
         } else {
@@ -387,7 +388,7 @@ trait GroupOutput: Send + Sync {
 #[must_use = "keep the group alive until its operations complete"]
 pub struct ProgressGroup<'a> {
     console: Mutex<&'a mut Console>,
-    display: Option<cliclack::MultiProgress>,
+    display: Option<ui::MultiProgress>,
     message: String,
     outcome: Mutex<End>,
     finished: bool,
@@ -406,7 +407,7 @@ impl<'a> ProgressGroup<'a> {
     fn new(console: &'a mut Console, message: String) -> io::Result<Self> {
         let display = if console.animates_progress() {
             console.space_after_prompt()?;
-            Some(cliclack::multi_progress(&message))
+            Some(ui::multi_progress(&message))
         } else {
             console.write_status(&message)?;
             None
@@ -443,7 +444,7 @@ impl<'a> ProgressGroup<'a> {
 
     fn add(&self, length: Option<u64>, message: String) -> io::Result<Progress<'_>> {
         let display = if let Some(group) = &self.display {
-            let bar = length.map_or_else(cliclack::spinner, cliclack::progress_bar);
+            let bar = length.map_or_else(ui::spinner, ui::progress_bar);
             let bar = group.add(bar);
             bar.start(&message);
             Some(bar)

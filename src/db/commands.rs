@@ -350,7 +350,7 @@ impl Status {
                 vec![
                     Cell::new(name),
                     Cell::new(batch),
-                    Cell::new(status).fg(tone.table(colors)),
+                    crate::console::ui::cell(status, tone, colors),
                 ]
             }),
         );

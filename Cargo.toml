@@ -77,7 +77,11 @@ name = "feature_names"
 path = "tests/feature_names.rs"
 
 [features]
-default = ["inertia", "minijinja"]
+default = ["inertia", "minijinja", "interactive", "file-logging"]
+## Log files that rotate daily, and logging on a background thread.
+file-logging = ["dep:tracing-appender"]
+## Terminal prompts, animated progress, and colored tables in the console.
+interactive = ["laravel_console/interactive"]
 ## S3-compatible object storage, with the AWS default credential chain.
 s3 = ["dep:aws-sdk-s3", "dep:aws-smithy-http-client", "laravel_http/s3", "laravel_queue/s3", "laravel_notifications/s3"]
 ## First-party Inertia support: `laravel::inertia`.
@@ -148,7 +152,7 @@ hmac.workspace = true
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
-inertia-laravel-rust = { workspace = true, features = ["axum", "ssr"], optional = true }
+inertia-laravel-rust = { workspace = true, features = ["axum"], optional = true }
 inventory.workspace = true
 jiff.workspace = true
 laravel-vite-rust.workspace = true
@@ -172,7 +176,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tower.workspace = true
 tracing.workspace = true
-tracing-appender.workspace = true
+tracing-appender = { workspace = true, optional = true }
 tracing-log.workspace = true
 tracing-opentelemetry = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
@@ -182,6 +186,18 @@ uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+inertia-laravel-rust = { workspace = true, features = ["ssr"], optional = true }
+axum = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["fs", "net", "process", "rt-multi-thread", "signal"] }
+
+[target.wasm32-unknown-unknown.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+getrandom02 = { version = "0.2", package = "getrandom", features = ["js"] }
+getrandom03 = { version = "0.3", package = "getrandom", features = ["wasm_js"] }
+ring = { version = "0.17.14", features = ["wasm32_unknown_unknown_js"] }
+rustls-pki-types = { version = "1.16.0", features = ["web"] }
 
 [package.metadata.docs.rs]
 all-features = true
@@ -254,7 +270,7 @@ aws-sdk-s3 = { version = "1", default-features = false, features = ["sigv4a", "h
 aws-sdk-sesv2 = { version = "1.143", default-features = false, features = ["rt-tokio"] }
 aws-sdk-sqs = { version = "1.115", default-features = false, features = ["rt-tokio"] }
 aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"] }
-axum = { version = "0.8", features = ["original-uri", "matched-path"] }
+axum = { version = "0.8", default-features = false, features = ["original-uri", "matched-path", "form", "http1", "json", "query", "tower-log", "tracing"] }
 axum-core = "0.5"
 backtrace = "0.3"
 base64 = "0.23"
@@ -265,7 +281,7 @@ cap-std = "4"
 cbc = { version = "0.2", features = ["alloc"] }
 clap = { version = "4.5", features = ["derive", "wrap_help"] }
 cliclack = "0.5"
-comfy-table = { version = "7.2", default-features = false, features = ["tty"] }
+comfy-table = { version = "7.2", default-features = false }
 console = "0.16"
 cookie = { version = "0.18", features = ["percent-encode"] }
 cronexpr = "1.7"
@@ -328,9 +344,9 @@ thiserror = "2"
 time = { version = "0.3", default-features = false }
 tokio-rustls = { version = "0.26", default-features = false }
 tokio-tungstenite = "0.29"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["cors", "fs"] }
+tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-log = "0.2"

@@ -591,10 +591,13 @@ pub async fn shutdown_signal() {
         }
     };
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;
     };
+
+    #[cfg(not(any(unix, windows)))]
+    let interrupt = std::future::pending::<()>();
 
     #[cfg(unix)]
     let terminate = async {

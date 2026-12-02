@@ -1,10 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use cliclack::Theme;
-
-use crate::console::color::Colors;
-use crate::console::theme::{ConsoleTheme, template_literal};
+use crate::console::ui::{self, ProgressBar};
 
 /// A handle for changing the label and hint of the bar that
 /// [`Console::progress_each`](super::Console::progress_each) advances.
@@ -30,7 +27,7 @@ pub struct ProgressUpdate {
 }
 
 struct State {
-    display: Option<cliclack::ProgressBar>,
+    display: Option<ProgressBar>,
     length: Option<u64>,
     position: AtomicU64,
     presentation: Mutex<Presentation>,
@@ -43,7 +40,7 @@ struct Presentation {
 }
 
 impl ProgressUpdate {
-    pub(super) fn new(display: Option<cliclack::ProgressBar>, length: Option<u64>, message: String) -> Self {
+    pub(super) fn new(display: Option<ProgressBar>, length: Option<u64>, message: String) -> Self {
         Self {
             state: Arc::new(State {
                 display,
@@ -108,36 +105,8 @@ impl ProgressUpdate {
         }
 
         if let Some(display) = &self.state.display {
-            display
-                .clone()
-                .with_template(&self.template(&presentation.hint))
-                .start(&presentation.message);
+            ui::restart(display, self.state.length, &presentation.hint, &presentation.message);
         }
-    }
-
-    fn template(&self, hint: &str) -> String {
-        let mut template = match self.state.length {
-            Some(_) => ConsoleTheme.default_progress_template(),
-            None => ConsoleTheme.default_spinner_template(),
-        };
-
-        if !hint.is_empty() {
-            let hint = console::Style::new()
-                .dim()
-                .force_styling(Colors::stderr() != Colors::Plain)
-                .apply_to(hint)
-                .to_string();
-            let hint = template_literal(&hint);
-            let hint = hint
-                .lines()
-                .map(|line| format!("  {line}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            template.push('\n');
-            template.push_str(&hint);
-        }
-
-        template
     }
 
     fn presentation(&self) -> MutexGuard<'_, Presentation> {
@@ -163,7 +132,7 @@ impl ProgressUpdate {
         std::mem::replace(&mut self.presentation().active, false)
     }
 
-    pub(super) fn display(&self) -> Option<&cliclack::ProgressBar> {
+    pub(super) fn display(&self) -> Option<&ProgressBar> {
         self.state.display.as_ref()
     }
 }
